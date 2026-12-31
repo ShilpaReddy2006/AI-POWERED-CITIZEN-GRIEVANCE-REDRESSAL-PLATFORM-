@@ -32,11 +32,7 @@ public class AiClassificationService {
         String category = "Other";
         String dept = "General Administration";
 
-        if (has(text, "road", "pothole", "street", "footpath")) {
-            category = "Roads";
-            dept = "Public Works Department";
-
-        } else if (has(text, "water", "pipeline", "leak",
+        if (has(text, "water", "pipeline", "leak",
                 "drainage", "sewage")) {
             category = "Water & Sanitation";
             dept = "Water Supply & Sanitation";
@@ -50,6 +46,10 @@ public class AiClassificationService {
                 "streetlight", "power")) {
             category = "Electricity";
             dept = "Electrical Department";
+
+        } else if (has(text, "road", "pothole", "street", "footpath")) {
+            category = "Roads";
+            dept = "Public Works Department";
 
         } else if (has(text, "noise", "pollution", "smoke")) {
             category = "Environment";

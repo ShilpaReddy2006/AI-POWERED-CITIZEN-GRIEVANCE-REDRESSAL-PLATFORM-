@@ -38,3 +38,6 @@ app:
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+
+  upload:
+    dir: ${UPLOAD_DIR:uploads}

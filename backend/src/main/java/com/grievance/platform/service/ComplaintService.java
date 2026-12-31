@@ -7,7 +7,9 @@ import com.grievance.platform.repository.*;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
 import java.time.*;
 import java.util.*;
 
@@ -17,15 +19,18 @@ public class ComplaintService {
     private final ComplaintRepository complaints;
     private final ComplaintUpdateRepository updates;
     private final AiClassificationService ai;
+    private final FileStorageService storage;
 
     public ComplaintService(
             ComplaintRepository c,
             ComplaintUpdateRepository u,
-            AiClassificationService a
+            AiClassificationService a,
+            FileStorageService s
     ) {
         complaints = c;
         updates = u;
         ai = a;
+        storage = s;
     }
 
     @Transactional
@@ -68,6 +73,69 @@ public class ComplaintService {
         );
 
         return toResponse(c);
+    }
+
+    @Transactional
+    public ComplaintResponse createWithImage(CreateRequest r, MultipartFile image, User citizen) {
+        String stored = null;
+        try {
+            if (image != null && !image.isEmpty()) {
+                stored = storage.storeImage(image);
+            }
+
+            var cl = ai.classify(r.title(), r.description());
+
+            Complaint c = new Complaint();
+            c.setTitle(r.title().trim());
+            c.setDescription(r.description().trim());
+            c.setAddress(r.address());
+            c.setLatitude(r.latitude());
+            c.setLongitude(r.longitude());
+
+            c.setCategory(cl.category());
+            c.setDepartment(cl.department());
+            c.setPriority(Priority.valueOf(cl.priority()));
+            c.setAiSummary(cl.summary() + "\nReason: " + cl.reason());
+
+            int hours = switch (c.getPriority()) {
+                case HIGH -> 24;
+                case MEDIUM -> 48;
+                case LOW -> 72;
+            };
+
+            c.setDueAt(Instant.now().plus(Duration.ofHours(hours)));
+            c.setCitizen(citizen);
+
+            complaints.save(c);
+
+            if (stored != null) {
+                c.setImageUrl("/api/complaints/" + c.getId() + "/image/" + stored);
+                complaints.save(c);
+            }
+
+            updates.save(new ComplaintUpdate(c, c.getStatus(), "Complaint submitted", citizen));
+            return toResponse(c);
+        } catch (RuntimeException e) {
+            storage.deleteQuietly(stored);
+            throw e;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Path resolveImage(Long id, String filename, User viewer, boolean admin) {
+        Complaint c = complaints.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Complaint not found"));
+
+        if (!admin && !c.getCitizen().getId().equals(viewer.getId())) {
+            throw new SecurityException("You cannot view this complaint image");
+        }
+
+        String expected = "/api/complaints/" + id + "/image/" + filename;
+        if (c.getImageUrl() == null || !c.getImageUrl().equals(expected)) {
+            throw new NoSuchElementException("Complaint image not found");
+        }
+
+        return storage.loadImage(filename);
     }
 
     @Transactional(readOnly = true)
